@@ -274,12 +274,12 @@ const DB_NAME = "GrandTreeDB_v17_Clean";
             const modeName = STATE.mode === 'TREE' ? '聚合 (圣诞树)' : (STATE.mode === 'SCATTER' ? '散开 (星云)' : '抓取照片');
             const tip = (typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? ' · 拖动旋转 / 双指缩放' : '';
             const cam = (typeof camHint === 'function') ? camHint() : ''; const handTip = STATE.hand.detected ? ' · 已识别人手' : '';
-            const dbg = (location.search.indexOf('debug') >= 0 && GEST.open) ? (' · o=' + GEST.open.toFixed(2) + ' p=' + GEST.pinch.toFixed(2)) : '';
+            const dbg = (location.search.indexOf('debug') >= 0 && GEST.open) ? (' · o=' + GEST.open.toFixed(2) + ' s=' + GEST.spread.toFixed(2) + ' p=' + GEST.pinch.toFixed(2)) : '';
             let photoTag = '';
             if (STATE.mode === 'FOCUS') {
                 const pl = photoParticles();
                 const pi = pl.findIndex(p => p.mesh === STATE.focusTarget);
-                if (pi >= 0) photoTag = ' · 照片 ' + (pi + 1) + '/' + pl.length + '（左右挥手换）';
+                if (pi >= 0) photoTag = ' · 照片 ' + (pi + 1) + '/' + pl.length + '（握拳左右挥换）';
             }
             const text = '状态: ' + modeName + tip + cam + handTip + photoTag + dbg;
             if (hint.innerText !== text) hint.innerText = text;
@@ -359,6 +359,7 @@ window.addEventListener('keydown', (e) => {
                 if (code === 'Space') { e.preventDefault(); setMode('TREE'); }
                 if (k === 'z') setMode('SCATTER');
                 if (k === 'x') triggerPhotoGrab();
+                if (k === 'f') focusRandomPhoto();
                 if (k === 'a') focusPhotoStep(-1);
                 if (k === 'd') focusPhotoStep(1);
 
@@ -568,10 +569,34 @@ window.addEventListener('keydown', (e) => {
             refreshHint();
             return true;
         }
+        function focusRandomPhoto(){
+            const list=photoParticles();
+            if(!list.length) return false;
+            if(STATE.mode!=='FOCUS') setMode('FOCUS');
+            const n=Math.floor(Math.random()*list.length);
+            STATE.focusTarget=list[n].mesh;
+            STATE.focusType=Math.floor(Math.random()*4);
+            refreshHint();
+            return true;
+        }
+        function focusCurrentOrRandom(){
+            const list=photoParticles();
+            if(!list.length) return false;
+            const cur=list.find(p=>p.mesh===STATE.focusTarget);
+            if(!cur) return focusRandomPhoto();
+            if(STATE.mode!=='FOCUS'){setMode('FOCUS');STATE.focusTarget=cur.mesh;refreshHint();}
+            return true;
+        }
         window.focusPhotoStep=focusPhotoStep;
-        const GEST={openSince:0,fistSince:0,pinchSince:0,sw:{acc:0,t0:0,prev:null,last:0}};
+        window.focusRandomPhoto=focusRandomPhoto;
+        const GEST={openSince:0,fistSince:0,gatherSince:0,pinchSince:0,open:0,spread:0,pinch:0,sw:{acc:0,t0:0,prev:null,last:0}};
         function processGestures(r){
-            if(!(r.landmarks&&r.landmarks.length>0)){STATE.hand.detected=false;GEST.openSince=0;GEST.fistSince=0;GEST.pinchSince=0;GEST.sw.prev=null;GEST.sw.acc=0;return;}
+            if(!(r.landmarks&&r.landmarks.length>0)){
+                STATE.hand.detected=false;
+                GEST.openSince=0;GEST.fistSince=0;GEST.gatherSince=0;GEST.pinchSince=0;
+                GEST.sw.prev=null;GEST.sw.acc=0;
+                return;
+            }
             STATE.hand.detected=true;
             const lm=r.landmarks[0];
             const palm=Math.max(0.02,Math.hypot(lm[0].x-lm[9].x,lm[0].y-lm[9].y));
@@ -579,28 +604,41 @@ window.addEventListener('keydown', (e) => {
             STATE.hand.x+=(nx-STATE.hand.x)*0.35;
             STATE.hand.y+=(ny-STATE.hand.y)*0.35;
             const tips=[lm[4],lm[8],lm[12],lm[16],lm[20]];
-            let sum=0;for(let i=0;i<tips.length;i++){sum+=Math.hypot(tips[i].x-lm[0].x,tips[i].y-lm[0].y);}
+            let sum=0;
+            for(let i=0;i<tips.length;i++){sum+=Math.hypot(tips[i].x-lm[0].x,tips[i].y-lm[0].y);}
             const openness=(sum/tips.length)/palm;
+            let pairSum=0,pairN=0;
+            for(let i=0;i<tips.length;i++){for(let j=i+1;j<tips.length;j++){pairSum+=Math.hypot(tips[i].x-tips[j].x,tips[i].y-tips[j].y);pairN++;}}
+            const spread=(pairSum/pairN)/palm;
             const pinch=Math.hypot(lm[4].x-lm[8].x,lm[4].y-lm[8].y)/palm;
             const now=performance.now();
-            GEST.open=openness;GEST.pinch=pinch;
+            GEST.open=openness;GEST.spread=spread;GEST.pinch=pinch;
+
+            if(spread<0.38){if(!GEST.gatherSince)GEST.gatherSince=now;}else GEST.gatherSince=0;
+            if(openness<1.10&&spread>=0.38){if(!GEST.fistSince)GEST.fistSince=now;}else GEST.fistSince=0;
+            if(openness>1.60){if(!GEST.openSince)GEST.openSince=now;}else GEST.openSince=0;
+
             if(GEST.sw.prev===null){GEST.sw.prev=nx;GEST.sw.acc=0;GEST.sw.t0=now;}
             if(now-GEST.sw.t0>700){GEST.sw.acc=0;GEST.sw.t0=now;}
             GEST.sw.acc+=(nx-GEST.sw.prev);
             GEST.sw.prev=nx;
-            if(STATE.mode==='FOCUS'&&now-GEST.sw.last>800&&Math.abs(GEST.sw.acc)>0.30){
-                GEST.sw.last=now;
-                const swDir=(GEST.sw.acc>0?-1:1);
-                GEST.sw.acc=0;
-                focusPhotoStep(swDir);
+
+            if(STATE.mode==='FOCUS'){
+                if(openness<1.30&&now-GEST.sw.last>800&&Math.abs(GEST.sw.acc)>0.30){
+                    GEST.sw.last=now;
+                    const swDir=(GEST.sw.acc>0?-1:1);
+                    GEST.sw.acc=0;
+                    focusPhotoStep(swDir);
+                    return;
+                }
+                if(GEST.gatherSince&&now-GEST.gatherSince>350){GEST.gatherSince=0;focusRandomPhoto();return;}
+                if(GEST.openSince&&now-GEST.openSince>350){GEST.openSince=0;setMode('TREE');return;}
+                return;
             }
-            if(openness>1.65){if(!GEST.openSince)GEST.openSince=now;}else GEST.openSince=0;
-            if(openness<1.15){if(!GEST.fistSince)GEST.fistSince=now;}else GEST.fistSince=0;
-            if(pinch<0.55){if(!GEST.pinchSince)GEST.pinchSince=now;}else GEST.pinchSince=0;
-            if(STATE.mode==='FOCUS'){if(pinch>0.9)setMode('SCATTER');return;}
-            if(GEST.pinchSince&&now-GEST.pinchSince>400){GEST.pinchSince=0;triggerPhotoGrab();return;}
-            if(GEST.openSince&&now-GEST.openSince>450){GEST.openSince=0;if(STATE.mode!=='SCATTER')setMode('SCATTER');}
-            else if(GEST.fistSince&&now-GEST.fistSince>450){GEST.fistSince=0;if(STATE.mode!=='TREE')setMode('TREE');}
+
+            if(GEST.gatherSince&&now-GEST.gatherSince>350){GEST.gatherSince=0;focusRandomPhoto();return;}
+            if(GEST.fistSince&&now-GEST.fistSince>350){GEST.fistSince=0;focusCurrentOrRandom();return;}
+            if(GEST.openSince&&now-GEST.openSince>350){GEST.openSince=0;if(STATE.mode!=='TREE')setMode('TREE');}
         }
 
         window.setupEvents=()=>{
@@ -618,6 +656,7 @@ window.addEventListener('keydown', (e) => {
                 if (code === 'Space') { e.preventDefault(); setMode('TREE'); }
                 if (k === 'z') setMode('SCATTER');
                 if (k === 'x') triggerPhotoGrab();
+                if (k === 'f') focusRandomPhoto();
                 if (k === 'a') focusPhotoStep(-1);
                 if (k === 'd') focusPhotoStep(1);
 
