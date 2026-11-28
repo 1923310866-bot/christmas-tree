@@ -274,7 +274,7 @@ const DB_NAME = "GrandTreeDB_v17_Clean";
             const modeName = STATE.mode === 'TREE' ? '聚合 (圣诞树)' : (STATE.mode === 'SCATTER' ? '散开 (星云)' : '抓取照片');
             const tip = (typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? ' · 拖动旋转 / 双指缩放' : '';
             const cam = (typeof camHint === 'function') ? camHint() : ''; const handTip = STATE.hand.detected ? ' · 已识别人手' : '';
-            const text = '状态: ' + modeName + tip + cam + handTip;
+            const dbg = (location.search.indexOf('debug') >= 0 && GEST.open) ? (' · o=' + GEST.open.toFixed(2) + ' p=' + GEST.pinch.toFixed(2)) : ''; const text = '状态: ' + modeName + tip + cam + handTip + dbg;
             if (hint.innerText !== text) hint.innerText = text;
         }
 
@@ -560,8 +560,9 @@ window.addEventListener('keydown', (e) => {
             const openness=(sum/tips.length)/palm;
             const pinch=Math.hypot(lm[4].x-lm[8].x,lm[4].y-lm[8].y)/palm;
             const now=performance.now();
-            if(openness>1.95){if(!GEST.openSince)GEST.openSince=now;}else GEST.openSince=0;
-            if(openness<1.50){if(!GEST.fistSince)GEST.fistSince=now;}else GEST.fistSince=0;
+            GEST.open=openness;GEST.pinch=pinch;
+            if(openness>1.65){if(!GEST.openSince)GEST.openSince=now;}else GEST.openSince=0;
+            if(openness<1.15){if(!GEST.fistSince)GEST.fistSince=now;}else GEST.fistSince=0;
             if(pinch<0.55){if(!GEST.pinchSince)GEST.pinchSince=now;}else GEST.pinchSince=0;
             if(STATE.mode==='FOCUS'){if(pinch>0.9)setMode('SCATTER');return;}
             if(GEST.pinchSince&&now-GEST.pinchSince>400){GEST.pinchSince=0;triggerPhotoGrab();return;}
