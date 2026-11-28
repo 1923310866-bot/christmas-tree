@@ -274,7 +274,14 @@ const DB_NAME = "GrandTreeDB_v17_Clean";
             const modeName = STATE.mode === 'TREE' ? '聚合 (圣诞树)' : (STATE.mode === 'SCATTER' ? '散开 (星云)' : '抓取照片');
             const tip = (typeof IS_MOBILE !== 'undefined' && IS_MOBILE) ? ' · 拖动旋转 / 双指缩放' : '';
             const cam = (typeof camHint === 'function') ? camHint() : ''; const handTip = STATE.hand.detected ? ' · 已识别人手' : '';
-            const dbg = (location.search.indexOf('debug') >= 0 && GEST.open) ? (' · o=' + GEST.open.toFixed(2) + ' p=' + GEST.pinch.toFixed(2)) : ''; const text = '状态: ' + modeName + tip + cam + handTip + dbg;
+            const dbg = (location.search.indexOf('debug') >= 0 && GEST.open) ? (' · o=' + GEST.open.toFixed(2) + ' p=' + GEST.pinch.toFixed(2)) : '';
+            let photoTag = '';
+            if (STATE.mode === 'FOCUS') {
+                const pl = photoParticles();
+                const pi = pl.findIndex(p => p.mesh === STATE.focusTarget);
+                if (pi >= 0) photoTag = ' · 照片 ' + (pi + 1) + '/' + pl.length + '（左右挥手换）';
+            }
+            const text = '状态: ' + modeName + tip + cam + handTip + photoTag + dbg;
             if (hint.innerText !== text) hint.innerText = text;
         }
 
@@ -352,6 +359,8 @@ window.addEventListener('keydown', (e) => {
                 if (code === 'Space') { e.preventDefault(); setMode('TREE'); }
                 if (k === 'z') setMode('SCATTER');
                 if (k === 'x') triggerPhotoGrab();
+                if (k === 'a') focusPhotoStep(-1);
+                if (k === 'd') focusPhotoStep(1);
 
                 if (code === 'ArrowUp') manualRotateState.x = -1;
                 if (code === 'ArrowDown') manualRotateState.x = 1;
@@ -546,9 +555,23 @@ window.addEventListener('keydown', (e) => {
         });
         function renderWebcamPreview(){const c=document.getElementById('webcam-canvas'),x=c.getContext('2d',{willReadFrequently:true});function d(){if(videoElement.readyState>=2)x.drawImage(videoElement,0,0,c.width,c.height);requestAnimationFrame(d)}d()}
         let lvt=-1,lastDetect=0;async function predictWebcam(){if(videoElement&&handLandmarker&&videoElement.readyState>=2&&videoElement.currentTime!==lvt){const now=performance.now();if(now-lastDetect>=(IS_MOBILE?70:33)){lastDetect=now;lvt=videoElement.currentTime;try{const r=handLandmarker.detectForVideo(videoElement,now);processGestures(r);refreshHint();document.getElementById('cam-status').classList.toggle('active',r.landmarks.length>0);}catch(e){console.warn(e);}}}requestAnimationFrame(predictWebcam);}
-        const GEST={openSince:0,fistSince:0,pinchSince:0};
+        function photoParticles(){return particleSystem.filter(p=>p.type==='PHOTO');}
+        function focusPhotoStep(step){
+            const list=photoParticles();
+            if(!list.length) return false;
+            let idx=list.findIndex(p=>p.mesh===STATE.focusTarget);
+            if(idx<0) idx=(step>0?-1:0);
+            const n=((idx+step)%list.length+list.length)%list.length;
+            if(STATE.mode!=='FOCUS') setMode('FOCUS');
+            STATE.focusTarget=list[n].mesh;
+            STATE.focusType=Math.floor(Math.random()*4);
+            refreshHint();
+            return true;
+        }
+        window.focusPhotoStep=focusPhotoStep;
+        const GEST={openSince:0,fistSince:0,pinchSince:0,sw:{acc:0,t0:0,prev:null,last:0}};
         function processGestures(r){
-            if(!(r.landmarks&&r.landmarks.length>0)){STATE.hand.detected=false;GEST.openSince=0;GEST.fistSince=0;GEST.pinchSince=0;return;}
+            if(!(r.landmarks&&r.landmarks.length>0)){STATE.hand.detected=false;GEST.openSince=0;GEST.fistSince=0;GEST.pinchSince=0;GEST.sw.prev=null;GEST.sw.acc=0;return;}
             STATE.hand.detected=true;
             const lm=r.landmarks[0];
             const palm=Math.max(0.02,Math.hypot(lm[0].x-lm[9].x,lm[0].y-lm[9].y));
@@ -561,6 +584,16 @@ window.addEventListener('keydown', (e) => {
             const pinch=Math.hypot(lm[4].x-lm[8].x,lm[4].y-lm[8].y)/palm;
             const now=performance.now();
             GEST.open=openness;GEST.pinch=pinch;
+            if(GEST.sw.prev===null){GEST.sw.prev=nx;GEST.sw.acc=0;GEST.sw.t0=now;}
+            if(now-GEST.sw.t0>700){GEST.sw.acc=0;GEST.sw.t0=now;}
+            GEST.sw.acc+=(nx-GEST.sw.prev);
+            GEST.sw.prev=nx;
+            if(STATE.mode==='FOCUS'&&now-GEST.sw.last>800&&Math.abs(GEST.sw.acc)>0.30){
+                GEST.sw.last=now;
+                const swDir=(GEST.sw.acc>0?-1:1);
+                GEST.sw.acc=0;
+                focusPhotoStep(swDir);
+            }
             if(openness>1.65){if(!GEST.openSince)GEST.openSince=now;}else GEST.openSince=0;
             if(openness<1.15){if(!GEST.fistSince)GEST.fistSince=now;}else GEST.fistSince=0;
             if(pinch<0.55){if(!GEST.pinchSince)GEST.pinchSince=now;}else GEST.pinchSince=0;
@@ -585,6 +618,8 @@ window.addEventListener('keydown', (e) => {
                 if (code === 'Space') { e.preventDefault(); setMode('TREE'); }
                 if (k === 'z') setMode('SCATTER');
                 if (k === 'x') triggerPhotoGrab();
+                if (k === 'a') focusPhotoStep(-1);
+                if (k === 'd') focusPhotoStep(1);
 
                 if (code === 'ArrowUp') manualRotateState.x = -1;
                 if (code === 'ArrowDown') manualRotateState.x = 1;
